@@ -1,0 +1,1285 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Weekly Task & Time-Blocking Planner</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js untuk visualisasi grafik distribusi & progres -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8fafc;
+            color: #0f172a;
+        }
+
+        /* Custom Scrollbar untuk tabel dan timeline */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        /* Custom Range Slider */
+        input[type=range] {
+            -webkit-appearance: none;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 14px;
+            width: 14px;
+            border-radius: 50%;
+            background: #2563eb;
+            cursor: pointer;
+            margin-top: -5px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+            transition: transform 0.1s ease;
+        }
+        input[type=range]::-webkit-slider-thumb:hover {
+            transform: scale(1.15);
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 4px;
+            cursor: pointer;
+            background: #e2e8f0;
+            border-radius: 999px;
+        }
+
+        /* Animasi halus */
+        .fade-in {
+            animation: fadeIn 0.25s ease-in-out;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(4px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* Pola garis miring halus pada bar timeline yang belum selesai */
+        .gantt-striped {
+            background-image: linear-gradient(
+                45deg,
+                rgba(255, 255, 255, 0.25) 25%,
+                transparent 25%,
+                transparent 50%,
+                rgba(255, 255, 255, 0.25) 50%,
+                rgba(255, 255, 255, 0.25) 75%,
+                transparent 75%,
+                transparent
+            );
+            background-size: 16px 16px;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- Notifikasi Toast Custom (Pengganti alert) -->
+    <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Modal Konfirmasi Custom (Pengganti confirm) -->
+    <div id="confirmModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-100 fade-in">
+            <div class="flex items-center gap-3 text-amber-600 mb-3">
+                <div class="p-2 bg-amber-50 rounded-xl">
+                    <i data-lucide="alert-triangle" class="w-6 h-6"></i>
+                </div>
+                <h3 id="confirmTitle" class="text-lg font-bold text-slate-900">Konfirmasi Tindakan</h3>
+            </div>
+            <p id="confirmMessage" class="text-sm text-slate-600 mb-6 leading-relaxed">Apakah Anda yakin ingin melanjutkan?</p>
+            <div class="flex justify-end gap-3">
+                <button id="confirmCancelBtn" class="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition">Batal</button>
+                <button id="confirmOkBtn" class="px-4 py-2 text-sm font-medium text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition shadow-sm">Ya, Lanjutkan</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Tambah / Edit Tugas -->
+    <div id="taskModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-40 hidden items-center justify-center p-4 overflow-y-auto">
+        <div class="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-100 fade-in my-8">
+            <div class="flex items-center justify-between pb-4 border-b border-slate-100">
+                <div class="flex items-center gap-2.5">
+                    <div class="p-2 bg-blue-50 text-blue-600 rounded-xl">
+                        <i data-lucide="calendar-plus" class="w-5 h-5"></i>
+                    </div>
+                    <h2 id="modalTitle" class="text-lg font-bold text-slate-900">Tambah Tugas Baru</h2>
+                </div>
+                <button onclick="closeTaskModal()" class="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <form id="taskForm" class="mt-5 space-y-4">
+                <input type="hidden" id="taskId">
+                
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">Nama Tugas / Aktivitas *</label>
+                    <input type="text" id="taskName" required placeholder="Contoh: Menyusun laporan evaluasi bulanan" 
+                        class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition">
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">Hari *</label>
+                        <select id="taskDay" class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition">
+                            <option value="Senin">Senin</option>
+                            <option value="Selasa">Selasa</option>
+                            <option value="Rabu">Rabu</option>
+                            <option value="Kamis">Kamis</option>
+                            <option value="Jumat">Jumat</option>
+                            <option value="Sabtu">Sabtu</option>
+                            <option value="Minggu">Minggu</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">Kategori *</label>
+                        <input type="text" id="taskCategory" list="categorySuggestions" required placeholder="Pilih atau ketik kategori..."
+                            class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition">
+                        <datalist id="categorySuggestions">
+                            <option value="Deep Work">
+                            <option value="Komunikasi">
+                            <option value="Pengembangan">
+                            <option value="Administrasi">
+                            <option value="Finalisasi">
+                            <option value="Evaluasi">
+                            <option value="Cadangan">
+                            <option value="Pemulihan">
+                        </datalist>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">Jam Mulai *</label>
+                        <input type="time" id="taskStart" value="08:00" min="06:00" max="22:00" required
+                            class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">Jam Selesai *</label>
+                        <input type="time" id="taskEnd" value="10:00" min="06:30" max="23:00" required
+                            class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">Skala Prioritas (Eisenhower Matrix) *</label>
+                    <select id="taskPriority" class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition">
+                        <option value="Urgent & Penting">🔴 Urgent & Penting (Kerjakan Segera)</option>
+                        <option value="Penting, Tidak Urgent">🔵 Penting, Tidak Urgent (Jadwalkan)</option>
+                        <option value="Urgent, Tidak Penting">🟡 Urgent, Tidak Penting (Delegasi / Batch)</option>
+                        <option value="Delegasi / Santai">⚪ Delegasi / Santai (Waktu Luang)</option>
+                    </select>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">Status</label>
+                        <select id="taskStatus" onchange="syncProgressWithStatus()" class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition">
+                            <option value="Belum Mulai">Belum Mulai</option>
+                            <option value="Berjalan">Berjalan</option>
+                            <option value="Selesai">Selesai</option>
+                        </select>
+                    </div>
+                    <div>
+                        <div class="flex justify-between items-center mb-1.5">
+                            <label class="text-xs font-semibold text-slate-700 uppercase tracking-wider">Progres</label>
+                            <span id="modalProgressLabel" class="text-xs font-bold text-blue-600">0%</span>
+                        </div>
+                        <input type="range" id="taskProgress" min="0" max="100" step="5" value="0" oninput="syncStatusWithProgress()" class="w-full mt-2">
+                    </div>
+                </div>
+
+                <div class="flex justify-end gap-3 pt-4 border-t border-slate-100 mt-6">
+                    <button type="button" onclick="closeTaskModal()" class="px-4 py-2.5 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition">Batal</button>
+                    <button type="submit" class="px-5 py-2.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-sm transition flex items-center gap-2">
+                        <i data-lucide="check" class="w-4 h-4"></i> Simpan Tugas
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Header / Navbar -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+            <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-blue-500/20">
+                        <i data-lucide="layout-dashboard" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h1 class="text-xl font-bold text-slate-900 tracking-tight">Weekly Task & Time-Blocking Planner</h1>
+                        <p class="text-xs text-slate-500">Manajemen rutinitas mingguan, skala prioritas Eisenhower & pelacakan progres</p>
+                    </div>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <button onclick="openTaskModal()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-xl shadow-sm transition flex items-center gap-2 cursor-pointer">
+                        <i data-lucide="plus" class="w-4 h-4"></i>
+                        <span>Tambah Tugas</span>
+                    </button>
+                    <button onclick="exportToCSV()" class="px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-sm font-medium rounded-xl transition flex items-center gap-1.5 cursor-pointer" title="Unduh tabel dalam format CSV/Excel">
+                        <i data-lucide="download" class="w-4 h-4"></i>
+                        <span class="hidden sm:inline">Export CSV</span>
+                    </button>
+                    <button onclick="confirmResetData()" class="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium rounded-xl transition flex items-center gap-1.5 cursor-pointer" title="Kembalikan ke jadwal contoh awal">
+                        <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+                        <span class="hidden sm:inline">Reset Contoh</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+        <!-- 1. KPI Summary Cards -->
+        <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <!-- Card 1: Total Tugas -->
+            <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md transition">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Total Tugas Mingguan</span>
+                    <div class="p-2 bg-indigo-50 text-indigo-600 rounded-xl">
+                        <i data-lucide="list-todo" class="w-5 h-5"></i>
+                    </div>
+                </div>
+                <div class="mt-3 flex items-baseline gap-2">
+                    <span id="kpiTotalTasks" class="text-3xl font-bold text-slate-900">0</span>
+                    <span class="text-xs text-slate-500">aktivitas terjadwal</span>
+                </div>
+                <div id="kpiStatusBreakdown" class="mt-2 text-xs text-slate-500 flex items-center gap-2">
+                    <span class="inline-block w-2 h-2 rounded-full bg-emerald-500"></span> 0 selesai
+                </div>
+            </div>
+
+            <!-- Card 2: Rata-rata Progres -->
+            <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md transition">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Progres Keseluruhan</span>
+                    <div class="p-2 bg-emerald-50 text-emerald-600 rounded-xl">
+                        <i data-lucide="trending-up" class="w-5 h-5"></i>
+                    </div>
+                </div>
+                <div class="mt-3 flex items-baseline gap-2">
+                    <span id="kpiAvgProgress" class="text-3xl font-bold text-slate-900">0%</span>
+                    <span id="kpiCompletedCount" class="text-xs font-medium text-emerald-600">(0/0 Selesai)</span>
+                </div>
+                <div class="mt-3 w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+                    <div id="kpiProgressBar" class="bg-emerald-500 h-2 rounded-full transition-all duration-500" style="width: 0%"></div>
+                </div>
+            </div>
+
+            <!-- Card 3: Total Jam Time-Blocking -->
+            <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md transition">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Total Jam Terjadwal</span>
+                    <div class="p-2 bg-blue-50 text-blue-600 rounded-xl">
+                        <i data-lucide="clock" class="w-5 h-5"></i>
+                    </div>
+                </div>
+                <div class="mt-3 flex items-baseline gap-2">
+                    <span id="kpiTotalHours" class="text-3xl font-bold text-slate-900">0</span>
+                    <span class="text-xs text-slate-500">jam fokus</span>
+                </div>
+                <div id="kpiDeepWorkHours" class="mt-2 text-xs text-blue-600 font-medium">
+                    0 jam prioritas utama
+                </div>
+            </div>
+
+            <!-- Card 4: Urgent & Penting Tersisa -->
+            <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md transition">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Urgent & Penting</span>
+                    <div class="p-2 bg-rose-50 text-rose-600 rounded-xl">
+                        <i data-lucide="flame" class="w-5 h-5"></i>
+                    </div>
+                </div>
+                <div class="mt-3 flex items-baseline gap-2">
+                    <span id="kpiUrgentRemaining" class="text-3xl font-bold text-rose-600">0</span>
+                    <span class="text-xs text-slate-500">tugas tersisa</span>
+                </div>
+                <div id="kpiUrgentTotal" class="mt-2 text-xs text-slate-500">
+                    Dari total 0 tugas krusial
+                </div>
+            </div>
+        </section>
+
+        <!-- 2. Filter Bar & Pencarian -->
+        <section class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <!-- Filter Hari (Pills) -->
+                <div class="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0" id="dayFilterContainer">
+                    <button data-day="Semua" class="day-filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 text-white transition whitespace-nowrap cursor-pointer">Semua Hari</button>
+                    <button data-day="Senin" class="day-filter-btn px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition whitespace-nowrap cursor-pointer">Senin</button>
+                    <button data-day="Selasa" class="day-filter-btn px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition whitespace-nowrap cursor-pointer">Selasa</button>
+                    <button data-day="Rabu" class="day-filter-btn px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition whitespace-nowrap cursor-pointer">Rabu</button>
+                    <button data-day="Kamis" class="day-filter-btn px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition whitespace-nowrap cursor-pointer">Kamis</button>
+                    <button data-day="Jumat" class="day-filter-btn px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition whitespace-nowrap cursor-pointer">Jumat</button>
+                    <button data-day="Sabtu" class="day-filter-btn px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition whitespace-nowrap cursor-pointer">Sabtu</button>
+                    <button data-day="Minggu" class="day-filter-btn px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition whitespace-nowrap cursor-pointer">Minggu</button>
+                </div>
+
+                <!-- Filter Prioritas & Search -->
+                <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                    <select id="priorityFilter" onchange="applyFilters()" class="px-3 py-2 text-xs font-medium bg-slate-50 border border-slate-200 rounded-xl text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <option value="Semua">Semua Skala Prioritas</option>
+                        <option value="Urgent & Penting">🔴 Urgent & Penting</option>
+                        <option value="Penting, Tidak Urgent">🔵 Penting, Tidak Urgent</option>
+                        <option value="Urgent, Tidak Penting">🟡 Urgent, Tidak Penting</option>
+                        <option value="Delegasi / Santai">⚪ Delegasi / Santai</option>
+                    </select>
+
+                    <div class="relative">
+                        <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                        <input type="text" id="searchInput" oninput="applyFilters()" placeholder="Cari tugas atau kategori..." 
+                            class="w-full sm:w-56 pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition">
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 3. Visualisasi Interaktif (Timeline Gantt & Grafik Analitik) -->
+        <section class="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+            <div class="p-4 sm:px-6 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                    <h2 class="text-base font-bold text-slate-900">Visualisasi Jadwal & Analisis Waktu</h2>
+                    <p class="text-xs text-slate-500">Pantau distribusi blok waktu harian dan perbandingan progres penyelesaian tugas</p>
+                </div>
+
+                <!-- Tab Switcher Visualisasi -->
+                <div class="inline-flex p-1 bg-slate-100 rounded-xl self-start sm:self-auto">
+                    <button id="tabGanttBtn" onclick="switchVisualTab('gantt')" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-xs transition flex items-center gap-1.5 cursor-pointer">
+                        <i data-lucide="gantt-chart" class="w-3.5 h-3.5 text-blue-600"></i> Timeline Blok Waktu
+                    </button>
+                    <button id="tabChartsBtn" onclick="switchVisualTab('charts')" class="px-3.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition flex items-center gap-1.5 cursor-pointer">
+                        <i data-lucide="bar-chart-3" class="w-3.5 h-3.5 text-indigo-600"></i> Grafik Progres & Kategori
+                    </button>
+                </div>
+            </div>
+
+            <!-- Panel A: Gantt / Timeline Chart -->
+            <div id="ganttPanel" class="p-4 sm:p-6">
+                <!-- Legenda Eisenhower Matrix -->
+                <div class="flex flex-wrap items-center gap-4 mb-4 pb-3 border-b border-slate-100 text-xs">
+                    <span class="font-semibold text-slate-500">Legenda Prioritas:</span>
+                    <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-rose-500 inline-block"></span> Urgent & Penting</div>
+                    <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-blue-500 inline-block"></span> Penting, Tidak Urgent</div>
+                    <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-amber-500 inline-block"></span> Urgent, Tidak Penting</div>
+                    <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-slate-400 inline-block"></span> Delegasi / Santai</div>
+                    <div class="ml-auto text-slate-400 italic hidden md:block">*Arahkan kursor ke balok jadwal untuk detail</div>
+                </div>
+
+                <!-- Container Timeline Scrollable -->
+                <div class="overflow-x-auto pb-2 relative" id="ganttScrollWrapper">
+                    <div class="min-w-[780px]">
+                        <!-- Header Jam (07:00 - 19:00) -->
+                        <div class="grid grid-cols-12 border-b border-slate-200 pb-2 mb-2 text-[11px] font-semibold text-slate-400">
+                            <div class="col-span-4 pl-2">HARI & AKTIVITAS</div>
+                            <div class="col-span-8 grid grid-cols-12 text-center">
+                                <span>07:00</span>
+                                <span>08:00</span>
+                                <span>09:00</span>
+                                <span>10:00</span>
+                                <span>11:00</span>
+                                <span>12:00</span>
+                                <span>13:00</span>
+                                <span>14:00</span>
+                                <span>15:00</span>
+                                <span>16:00</span>
+                                <span>17:00</span>
+                                <span>18:00</span>
+                            </div>
+                        </div>
+
+                        <!-- Baris Gantt -->
+                        <div id="ganttRowsContainer" class="space-y-2.5 relative">
+                            <!-- Di-render oleh JavaScript -->
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Panel B: Grafik Distribusi & Progres (Chart.js) -->
+            <div id="chartsPanel" class="p-4 sm:p-6 hidden">
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    <!-- Grafik Bar: Progres & Jam per Hari -->
+                    <div class="lg:col-span-2 bg-slate-50/70 p-4 rounded-xl border border-slate-100">
+                        <h3 class="text-sm font-bold text-slate-800 mb-1">Rata-Rata Progres (%) & Jam Terjadwal per Hari</h3>
+                        <p class="text-xs text-slate-500 mb-4">Perbandingan tingkat penyelesaian tugas dan beban jam dari Senin hingga Minggu</p>
+                        <div class="h-64 relative">
+                            <canvas id="dailyProgressChart"></canvas>
+                        </div>
+                    </div>
+
+                    <!-- Grafik Doughnut: Alokasi Waktu per Skala Prioritas -->
+                    <div class="bg-slate-50/70 p-4 rounded-xl border border-slate-100 flex flex-col">
+                        <h3 class="text-sm font-bold text-slate-800 mb-1">Alokasi Waktu per Prioritas</h3>
+                        <p class="text-xs text-slate-500 mb-4">Proporsi jam berdasarkan matriks Eisenhower</p>
+                        <div class="h-56 relative flex-1 flex items-center justify-center">
+                            <canvas id="priorityDoughnutChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 4. Tabel Planner Interaktif (Editable) -->
+        <section class="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+            <div class="p-4 sm:px-6 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                    <h2 class="text-base font-bold text-slate-900">Tabel Planner Mingguan Interaktif</h2>
+                    <p class="text-xs text-slate-500">Ubah status atau geser slider progres secara langsung untuk memperbarui dashboard</p>
+                </div>
+                <span id="tableCountBadge" class="px-3 py-1 bg-slate-100 text-slate-700 text-xs font-semibold rounded-full self-start sm:self-auto">
+                    Menampilkan 12 tugas
+                </span>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="bg-slate-50/90 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                            <th class="py-3.5 px-4">Hari</th>
+                            <th class="py-3.5 px-4">Blok Waktu</th>
+                            <th class="py-3.5 px-4 min-w-[230px]">Tugas / Aktivitas Utama</th>
+                            <th class="py-3.5 px-4">Kategori</th>
+                            <th class="py-3.5 px-4">Skala Prioritas</th>
+                            <th class="py-3.5 px-4">Status</th>
+                            <th class="py-3.5 px-4 min-w-[160px]">Progres</th>
+                            <th class="py-3.5 px-4 text-right">Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody id="plannerTableBody" class="divide-y divide-slate-100 text-sm">
+                        <!-- Di-render oleh JavaScript -->
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Empty State jika hasil filter kosong -->
+            <div id="emptyState" class="hidden py-12 px-4 text-center">
+                <div class="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
+                    <i data-lucide="calendar-x" class="w-6 h-6"></i>
+                </div>
+                <h3 class="text-sm font-bold text-slate-800">Tidak ada tugas yang ditemukan</h3>
+                <p class="text-xs text-slate-500 mt-1 max-w-sm mx-auto">Coba ubah filter hari, skala prioritas, atau kata kunci pencarian Anda, atau tambahkan tugas baru.</p>
+                <button onclick="resetFilters()" class="mt-4 px-4 py-2 bg-slate-900 text-white text-xs font-semibold rounded-xl hover:bg-slate-800 transition">
+                    Reset Filter Pencarian
+                </button>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Tooltip Floating untuk Gantt Chart -->
+    <div id="ganttTooltip" class="fixed z-50 pointer-events-none hidden bg-slate-900 text-white p-3 rounded-xl shadow-xl text-xs max-w-xs border border-slate-700/80 transition-opacity duration-150">
+        <div class="flex items-center justify-between gap-3 mb-1">
+            <span id="ttDay" class="font-bold text-blue-300 uppercase tracking-wider text-[10px]">SENIN</span>
+            <span id="ttTime" class="font-mono text-[11px] bg-slate-800 px-1.5 py-0.5 rounded text-slate-200">08:00 - 10:30</span>
+        </div>
+        <p id="ttTitle" class="font-semibold text-white leading-snug mb-2">Nama Tugas</p>
+        <div class="flex items-center justify-between text-[11px] text-slate-300 pt-1.5 border-t border-slate-700/80">
+            <span id="ttPriority">Urgent & Penting</span>
+            <span id="ttProgress" class="font-bold text-emerald-400">100%</span>
+        </div>
+    </div>
+
+    <!-- Footer -->
+    <footer class="bg-white border-t border-slate-200 py-4 mt-8">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-400">
+            <span>Weekly Task & Time-Blocking Planner • Tersimpan otomatis di browser Anda</span>
+            <span>Tips: Fokuskan tugas 🔴 Urgent & Penting pada jam energi puncak di pagi hari</span>
+        </div>
+    </footer>
+
+    <!-- Script Utama -->
+    <script>
+        // --- 1. DATA AWAL (DEFAULT) ---
+        const DEFAULT_TASKS = [
+            { id: 1, day: 'Senin', start: '08:00', end: '10:30', name: 'Audit tugas mingguan & selesaikan pekerjaan paling krusial', category: 'Deep Work', priority: 'Urgent & Penting', status: 'Selesai', progress: 100 },
+            { id: 2, day: 'Senin', start: '13:00', end: '15:00', name: 'Koordinasi tim, balas email & pesan penting', category: 'Komunikasi', priority: 'Urgent, Tidak Penting', status: 'Selesai', progress: 100 },
+            { id: 3, day: 'Selasa', start: '08:30', end: '11:30', name: 'Eksekusi proyek utama bagian 1 (fokus tanpa distraksi)', category: 'Deep Work', priority: 'Urgent & Penting', status: 'Berjalan', progress: 75 },
+            { id: 4, day: 'Selasa', start: '14:00', end: '16:00', name: 'Riset materi & penyusunan kerangka kerja berikutnya', category: 'Pengembangan', priority: 'Penting, Tidak Urgent', status: 'Berjalan', progress: 50 },
+            { id: 5, day: 'Rabu', start: '09:00', end: '12:00', name: 'Eksekusi proyek utama bagian 2 & pengecekan detail', category: 'Deep Work', priority: 'Urgent & Penting', status: 'Berjalan', progress: 40 },
+            { id: 6, day: 'Rabu', start: '15:00', end: '16:30', name: 'Merapikan dokumen, arsip file & administrasi', category: 'Administrasi', priority: 'Delegasi / Santai', status: 'Belum Mulai', progress: 0 },
+            { id: 7, day: 'Kamis', start: '08:30', end: '11:30', name: 'Finalisasi draft tugas & uji kualitas hasil kerja', category: 'Deep Work', priority: 'Urgent & Penting', status: 'Belum Mulai', progress: 0 },
+            { id: 8, day: 'Kamis', start: '13:30', end: '15:30', name: 'Sesi belajar / peningkatan skill atau baca referensi', category: 'Pengembangan', priority: 'Penting, Tidak Urgent', status: 'Belum Mulai', progress: 0 },
+            { id: 9, day: 'Jumat', start: '08:00', end: '10:30', name: 'Penyelesaian akhir & pengiriman seluruh target mingguan', category: 'Finalisasi', priority: 'Urgent & Penting', status: 'Belum Mulai', progress: 0 },
+            { id: 10, day: 'Jumat', start: '14:00', end: '15:30', name: 'Evaluasi mingguan & susun daftar awal minggu depan', category: 'Evaluasi', priority: 'Penting, Tidak Urgent', status: 'Belum Mulai', progress: 0 },
+            { id: 11, day: 'Sabtu', start: '09:00', end: '11:00', name: 'Buffer time (menyelesaikan tugas tertunda jika ada)', category: 'Cadangan', priority: 'Urgent, Tidak Penting', status: 'Belum Mulai', progress: 0 },
+            { id: 12, day: 'Minggu', start: '16:00', end: '17:00', name: 'Istirahat total & persiapan ringan rutinitas Senin pagi', category: 'Pemulihan', priority: 'Penting, Tidak Urgent', status: 'Belum Mulai', progress: 0 }
+        ];
+
+        const STORAGE_KEY = 'weekly_planner_tasks_v1';
+        const DAY_ORDER = { 'Senin': 1, 'Selasa': 2, 'Rabu': 3, 'Kamis': 4, 'Jumat': 5, 'Sabtu': 6, 'Minggu': 7 };
+
+        let tasks = [];
+        let activeDayFilter = 'Semua';
+        let activePriorityFilter = 'Semua';
+        let searchQuery = '';
+        let currentVisualTab = 'gantt';
+
+        // Instance Chart.js
+        let dailyChartInstance = null;
+        let priorityChartInstance = null;
+
+        // --- 2. INISIALISASI & PENYIMPANAN ---
+        function loadTasks() {
+            try {
+                const saved = localStorage.getItem(STORAGE_KEY);
+                if (saved) {
+                    tasks = JSON.parse(saved);
+                } else {
+                    tasks = JSON.parse(JSON.stringify(DEFAULT_TASKS));
+                    saveTasks();
+                }
+            } catch (e) {
+                console.error('Gagal memuat data dari localStorage:', e);
+                tasks = JSON.parse(JSON.stringify(DEFAULT_TASKS));
+            }
+        }
+
+        function saveTasks() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
+            } catch (e) {
+                console.error('Gagal menyimpan data:', e);
+            }
+        }
+
+        // --- 3. HELPER FUNCTIONS ---
+        function timeToDecimal(timeStr) {
+            const [h, m] = timeStr.split(':').map(Number);
+            return h + (m / 60);
+        }
+
+        function calculateDurationHours(start, end) {
+            const diff = timeToDecimal(end) - timeToDecimal(start);
+            return diff > 0 ? diff : 0;
+        }
+
+        function getPriorityConfig(priority) {
+            switch (priority) {
+                case 'Urgent & Penting':
+                    return {
+                        badgeBg: 'bg-rose-50 text-rose-700 border-rose-200',
+                        dot: 'bg-rose-500',
+                        barBg: 'bg-rose-500',
+                        barLight: 'bg-rose-200',
+                        label: 'Urgent & Penting'
+                    };
+                case 'Penting, Tidak Urgent':
+                    return {
+                        badgeBg: 'bg-blue-50 text-blue-700 border-blue-200',
+                        dot: 'bg-blue-500',
+                        barBg: 'bg-blue-500',
+                        barLight: 'bg-blue-200',
+                        label: 'Penting, Tidak Urgent'
+                    };
+                case 'Urgent, Tidak Penting':
+                    return {
+                        badgeBg: 'bg-amber-50 text-amber-800 border-amber-200',
+                        dot: 'bg-amber-500',
+                        barBg: 'bg-amber-500',
+                        barLight: 'bg-amber-200',
+                        label: 'Urgent, Tidak Penting'
+                    };
+                default:
+                    return {
+                        badgeBg: 'bg-slate-100 text-slate-700 border-slate-200',
+                        dot: 'bg-slate-400',
+                        barBg: 'bg-slate-500',
+                        barLight: 'bg-slate-200',
+                        label: 'Delegasi / Santai'
+                    };
+            }
+        }
+
+        function getStatusStyle(status) {
+            switch (status) {
+                case 'Selesai':
+                    return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+                case 'Berjalan':
+                    return 'bg-amber-50 text-amber-700 border-amber-200';
+                default:
+                    return 'bg-slate-100 text-slate-600 border-slate-200';
+            }
+        }
+
+        function sortTasks(taskList) {
+            return [...taskList].sort((a, b) => {
+                if (DAY_ORDER[a.day] !== DAY_ORDER[b.day]) {
+                    return DAY_ORDER[a.day] - DAY_ORDER[b.day];
+                }
+                return timeToDecimal(a.start) - timeToDecimal(b.start);
+            });
+        }
+
+        function getFilteredTasks() {
+            return sortTasks(tasks).filter(t => {
+                const matchDay = activeDayFilter === 'Semua' || t.day === activeDayFilter;
+                const matchPriority = activePriorityFilter === 'Semua' || t.priority === activePriorityFilter;
+                const q = searchQuery.toLowerCase().trim();
+                const matchSearch = !q || t.name.toLowerCase().includes(q) || t.category.toLowerCase().includes(q) || t.day.toLowerCase().includes(q);
+                return matchDay && matchPriority && matchSearch;
+            });
+        }
+
+        // --- 4. RENDER KPI CARDS ---
+        function updateKPIs() {
+            const total = tasks.length;
+            const completed = tasks.filter(t => t.status === 'Selesai' || t.progress === 100).length;
+            const avgProgress = total > 0 ? Math.round(tasks.reduce((sum, t) => sum + Number(t.progress), 0) / total) : 0;
+
+            let totalHours = 0;
+            let urgentHours = 0;
+            tasks.forEach(t => {
+                const dur = calculateDurationHours(t.start, t.end);
+                totalHours += dur;
+                if (t.priority === 'Urgent & Penting') {
+                    urgentHours += dur;
+                }
+            });
+
+            const urgentTasks = tasks.filter(t => t.priority === 'Urgent & Penting');
+            const urgentRemaining = urgentTasks.filter(t => t.status !== 'Selesai' && t.progress < 100).length;
+
+            document.getElementById('kpiTotalTasks').textContent = total;
+            document.getElementById('kpiStatusBreakdown').innerHTML = `<span class="inline-block w-2 h-2 rounded-full bg-emerald-500"></span> ${completed} selesai • ${total - completed} belum tuntas`;
+            
+            document.getElementById('kpiAvgProgress').textContent = `${avgProgress}%`;
+            document.getElementById('kpiCompletedCount').textContent = `(${completed}/${total} Selesai)`;
+            document.getElementById('kpiProgressBar').style.width = `${avgProgress}%`;
+
+            document.getElementById('kpiTotalHours').textContent = Number.isInteger(totalHours) ? totalHours : totalHours.toFixed(1);
+            document.getElementById('kpiDeepWorkHours').textContent = `${Number.isInteger(urgentHours) ? urgentHours : urgentHours.toFixed(1)} jam prioritas utama`;
+
+            document.getElementById('kpiUrgentRemaining').textContent = urgentRemaining;
+            document.getElementById('kpiUrgentTotal').textContent = `Dari total ${urgentTasks.length} tugas krusial`;
+        }
+
+        // --- 5. RENDER GANTT / TIMELINE ---
+        function renderGantt(filteredTasks) {
+            const container = document.getElementById('ganttRowsContainer');
+            container.innerHTML = '';
+
+            if (filteredTasks.length === 0) {
+                container.innerHTML = `<div class="py-8 text-center text-xs text-slate-400">Tidak ada blok waktu untuk ditampilkan pada filter ini.</div>`;
+                return;
+            }
+
+            // Skala timeline dari jam 07:00 hingga 19:00 (total 12 jam)
+            const START_HOUR = 7;
+            const END_HOUR = 19;
+            const TOTAL_HOURS = END_HOUR - START_HOUR;
+
+            filteredTasks.forEach(task => {
+                const pConfig = getPriorityConfig(task.priority);
+                const startDec = Math.max(START_HOUR, Math.min(END_HOUR, timeToDecimal(task.start)));
+                const endDec = Math.max(startDec + 0.25, Math.min(END_HOUR, timeToDecimal(task.end)));
+
+                const leftPercent = ((startDec - START_HOUR) / TOTAL_HOURS) * 100;
+                const widthPercent = ((endDec - startDec) / TOTAL_HOURS) * 100;
+
+                const row = document.createElement('div');
+                row.className = 'grid grid-cols-12 items-center group hover:bg-slate-50/90 rounded-lg py-1 transition';
+
+                row.innerHTML = `
+                    <div class="col-span-4 pr-3 pl-2 flex items-center gap-2 overflow-hidden">
+                        <span class="px-2 py-0.5 text-[10px] font-bold rounded bg-slate-100 text-slate-700 shrink-0 w-14 text-center">${task.day}</span>
+                        <span class="text-xs font-medium text-slate-700 truncate" title="${task.name}">${task.name}</span>
+                    </div>
+                    <div class="col-span-8 relative h-7 bg-slate-100/80 rounded-lg overflow-hidden border border-slate-200/50">
+                        <!-- Garis bantu tiap jam -->
+                        <div class="absolute inset-0 grid grid-cols-12 pointer-events-none">
+                            ${Array(12).fill('<div class="border-r border-slate-200/50 h-full"></div>').join('')}
+                        </div>
+                        
+                        <!-- Balok Time-Block -->
+                        <div 
+                            class="gantt-bar absolute top-1 bottom-1 rounded-md ${pConfig.barLight} overflow-hidden cursor-pointer shadow-xs transition-all duration-300 hover:ring-2 hover:ring-slate-400"
+                            style="left: ${leftPercent}%; width: ${widthPercent}%;"
+                            data-id="${task.id}"
+                        >
+                            <!-- Lapisan Progres di dalam balok -->
+                            <div class="h-full ${pConfig.barBg} transition-all duration-300" style="width: ${task.progress}%;"></div>
+                            
+                            <!-- Label teks di dalam balok jika cukup lebar -->
+                            <div class="absolute inset-0 px-1.5 flex items-center justify-between text-[10px] font-bold text-slate-900 mix-blend-normal">
+                                <span class="truncate drop-shadow-xs ${task.progress > 45 ? 'text-white' : 'text-slate-800'}">${task.start}-${task.end}</span>
+                                ${widthPercent > 12 ? `<span class="${task.progress > 75 ? 'text-white' : 'text-slate-800'} ml-1">${task.progress}%</span>` : ''}
+                            </div>
+                        </div>
+                    </div>
+                `;
+
+                // Event Tooltip pada bar
+                const barEl = row.querySelector('.gantt-bar');
+                barEl.addEventListener('mouseenter', (e) => showGanttTooltip(e, task));
+                barEl.addEventListener('mousemove', (e) => moveGanttTooltip(e));
+                barEl.addEventListener('mouseleave', hideGanttTooltip);
+                barEl.addEventListener('click', () => openTaskModal(task.id));
+
+                container.appendChild(row);
+            });
+        }
+
+        function showGanttTooltip(e, task) {
+            const tooltip = document.getElementById('ganttTooltip');
+            document.getElementById('ttDay').textContent = `${task.day} • ${task.category}`;
+            document.getElementById('ttTime').textContent = `${task.start} - ${task.end}`;
+            document.getElementById('ttTitle').textContent = task.name;
+            document.getElementById('ttPriority').textContent = task.priority;
+            document.getElementById('ttProgress').textContent = `${task.status} (${task.progress}%)`;
+
+            tooltip.classList.remove('hidden');
+            moveGanttTooltip(e);
+        }
+
+        function moveGanttTooltip(e) {
+            const tooltip = document.getElementById('ganttTooltip');
+            const offset = 14;
+            let x = e.clientX + offset;
+            let y = e.clientY + offset;
+
+            if (x + 260 > window.innerWidth) x = e.clientX - 260;
+            if (y + 110 > window.innerHeight) y = e.clientY - 110;
+
+            tooltip.style.left = `${x}px`;
+            tooltip.style.top = `${y}px`;
+        }
+
+        function hideGanttTooltip() {
+            document.getElementById('ganttTooltip').classList.add('hidden');
+        }
+
+        // --- 6. RENDER CHARTS (CHART.JS) ---
+        function renderCharts() {
+            const days = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
+            
+            const avgProgressPerDay = days.map(d => {
+                const dayTasks = tasks.filter(t => t.day === d);
+                if (dayTasks.length === 0) return 0;
+                return Math.round(dayTasks.reduce((acc, t) => acc + Number(t.progress), 0) / dayTasks.length);
+            });
+
+            const hoursPerDay = days.map(d => {
+                const dayTasks = tasks.filter(t => t.day === d);
+                return Number(dayTasks.reduce((acc, t) => acc + calculateDurationHours(t.start, t.end), 0).toFixed(1));
+            });
+
+            // 1. Bar & Line Chart Harian
+            const ctxDaily = document.getElementById('dailyProgressChart').getContext('2d');
+            if (dailyChartInstance) dailyChartInstance.destroy();
+
+            dailyChartInstance = new Chart(ctxDaily, {
+                type: 'bar',
+                data: {
+                    labels: days,
+                    datasets: [
+                        {
+                            label: 'Rata-rata Progres (%)',
+                            data: avgProgressPerDay,
+                            backgroundColor: 'rgba(37, 99, 235, 0.85)',
+                            borderRadius: 6,
+                            yAxisID: 'y',
+                            order: 2
+                        },
+                        {
+                            label: 'Total Jam Terjadwal',
+                            data: hoursPerDay,
+                            type: 'line',
+                            borderColor: '#10b981',
+                            backgroundColor: '#10b981',
+                            borderWidth: 2.5,
+                            tension: 0.3,
+                            pointRadius: 4,
+                            yAxisID: 'y1',
+                            order: 1
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: {
+                        legend: { position: 'top', labels: { usePointStyle: true, boxWidth: 8, font: { size: 11, family: 'Inter' } } }
+                    },
+                    scales: {
+                        y: {
+                            type: 'linear',
+                            position: 'left',
+                            min: 0,
+                            max: 100,
+                            ticks: { callback: v => v + '%', font: { size: 11 } },
+                            grid: { color: '#f1f5f9' }
+                        },
+                        y1: {
+                            type: 'linear',
+                            position: 'right',
+                            min: 0,
+                            suggestedMax: 8,
+                            ticks: { callback: v => v + ' jam', font: { size: 11 } },
+                            grid: { drawOnChartArea: false }
+                        },
+                        x: {
+                            ticks: { font: { size: 11 } },
+                            grid: { display: false }
+                        }
+                    }
+                }
+            });
+
+            // 2. Doughnut Chart Prioritas
+            const priorities = ['Urgent & Penting', 'Penting, Tidak Urgent', 'Urgent, Tidak Penting', 'Delegasi / Santai'];
+            const hoursByPriority = priorities.map(p => {
+                return Number(tasks
+                    .filter(t => t.priority === p)
+                    .reduce((acc, t) => acc + calculateDurationHours(t.start, t.end), 0)
+                    .toFixed(1));
+            });
+
+            const ctxPrio = document.getElementById('priorityDoughnutChart').getContext('2d');
+            if (priorityChartInstance) priorityChartInstance.destroy();
+
+            priorityChartInstance = new Chart(ctxPrio, {
+                type: 'doughnut',
+                data: {
+                    labels: priorities,
+                    datasets: [{
+                        data: hoursByPriority,
+                        backgroundColor: ['#f43f5e', '#3b82f6', '#f59e0b', '#94a3b8'],
+                        borderWidth: 2,
+                        borderColor: '#ffffff'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: '65%',
+                    plugins: {
+                        legend: {
+                            position: 'bottom',
+                            labels: { usePointStyle: true, boxWidth: 8, padding: 12, font: { size: 11, family: 'Inter' } }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: ctx => ` ${ctx.label}: ${ctx.raw} jam`
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        // --- 7. RENDER TABEL INTERAKTIF ---
+        function renderTable(filteredTasks) {
+            const tbody = document.getElementById('plannerTableBody');
+            const emptyState = document.getElementById('emptyState');
+            const countBadge = document.getElementById('tableCountBadge');
+
+            tbody.innerHTML = '';
+            countBadge.textContent = `Menampilkan ${filteredTasks.length} dari ${tasks.length} tugas`;
+
+            if (filteredTasks.length === 0) {
+                emptyState.classList.remove('hidden');
+                return;
+            }
+            emptyState.classList.add('hidden');
+
+            filteredTasks.forEach(task => {
+                const pConfig = getPriorityConfig(task.priority);
+                const statusStyle = getStatusStyle(task.status);
+                const isDone = task.status === 'Selesai' || task.progress === 100;
+
+                const tr = document.createElement('tr');
+                tr.className = `hover:bg-slate-50/90 transition ${isDone ? 'bg-slate-50/40' : ''}`;
+
+                tr.innerHTML = `
+                    <td class="py-3.5 px-4 whitespace-nowrap">
+                        <span class="font-bold text-slate-800 text-xs">${task.day}</span>
+                    </td>
+                    <td class="py-3.5 px-4 whitespace-nowrap">
+                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 font-mono text-xs">
+                            ${task.start} – ${task.end}
+                        </span>
+                    </td>
+                    <td class="py-3.5 px-4">
+                        <p class="font-medium text-xs sm:text-sm leading-snug ${isDone ? 'line-through text-slate-400' : 'text-slate-900'}">
+                            ${task.name}
+                        </p>
+                    </td>
+                    <td class="py-3.5 px-4 whitespace-nowrap">
+                        <span class="px-2.5 py-1 rounded-md bg-indigo-50/70 text-indigo-700 text-xs font-medium">
+                            ${task.category}
+                        </span>
+                    </td>
+                    <td class="py-3.5 px-4 whitespace-nowrap">
+                        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border ${pConfig.badgeBg}">
+                            <span class="w-2 h-2 rounded-full ${pConfig.dot}"></span>
+                            ${pConfig.label}
+                        </span>
+                    </td>
+                    <td class="py-3.5 px-4 whitespace-nowrap">
+                        <select onchange="handleInlineStatusChange(${task.id}, this.value)" 
+                            class="px-2.5 py-1 rounded-lg text-xs font-semibold border cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500 ${statusStyle}">
+                            <option value="Belum Mulai" ${task.status === 'Belum Mulai' ? 'selected' : ''}>Belum Mulai</option>
+                            <option value="Berjalan" ${task.status === 'Berjalan' ? 'selected' : ''}>Berjalan</option>
+                            <option value="Selesai" ${task.status === 'Selesai' ? 'selected' : ''}>Selesai</option>
+                        </select>
+                    </td>
+                    <td class="py-3.5 px-4 whitespace-nowrap">
+                        <div class="flex items-center gap-2.5">
+                            <input type="range" min="0" max="100" step="5" value="${task.progress}" 
+                                oninput="handleInlineProgressChange(${task.id}, this.value)"
+                                class="w-24">
+                            <span class="text-xs font-bold w-9 text-right ${task.progress === 100 ? 'text-emerald-600' : 'text-slate-700'}">${task.progress}%</span>
+                        </div>
+                    </td>
+                    <td class="py-3.5 px-4 whitespace-nowrap text-right">
+                        <div class="inline-flex items-center gap-1">
+                            <button onclick="openTaskModal(${task.id})" class="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition cursor-pointer" title="Edit Tugas">
+                                <i data-lucide="pencil" class="w-4 h-4"></i>
+                            </button>
+                            <button onclick="confirmDeleteTask(${task.id})" class="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer" title="Hapus Tugas">
+                                <i data-lucide="trash-2" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+                    </td>
+                `;
+
+                tbody.appendChild(tr);
+            });
+
+            lucide.createIcons();
+        }
+
+        // --- 8. INTERAKSI INLINE PADA TABEL ---
+        function handleInlineStatusChange(id, newStatus) {
+            const idx = tasks.findIndex(t => t.id === id);
+            if (idx === -1) return;
+
+            tasks[idx].status = newStatus;
+            if (newStatus === 'Selesai') {
+                tasks[idx].progress = 100;
+            } else if (newStatus === 'Belum Mulai') {
+                tasks[idx].progress = 0;
+            } else if (newStatus === 'Berjalan' && (tasks[idx].progress === 0 || tasks[idx].progress === 100)) {
+                tasks[idx].progress = 50;
+            }
+
+            saveTasks();
+            refreshDashboard();
+            showToast(`Status tugas diperbarui menjadi "${newStatus}"`);
+        }
+
+        function handleInlineProgressChange(id, newProgress) {
+            const val = Number(newProgress);
+            const idx = tasks.findIndex(t => t.id === id);
+            if (idx === -1) return;
+
+            tasks[idx].progress = val;
+            if (val === 100) {
+                tasks[idx].status = 'Selesai';
+            } else if (val === 0) {
+                tasks[idx].status = 'Belum Mulai';
+            } else {
+                tasks[idx].status = 'Berjalan';
+            }
+
+            saveTasks();
+            refreshDashboard();
+        }
+
+        // --- 9. FILTER & TAB SWITCHING ---
+        document.querySelectorAll('.day-filter-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.day-filter-btn').forEach(b => {
+                    b.className = 'day-filter-btn px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition whitespace-nowrap cursor-pointer';
+                });
+                btn.className = 'day-filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 text-white transition whitespace-nowrap cursor-pointer';
+                
+                activeDayFilter = btn.getAttribute('data-day');
+                applyFilters();
+            });
+        });
+
+        function applyFilters() {
+            activePriorityFilter = document.getElementById('priorityFilter').value;
+            searchQuery = document.getElementById('searchInput').value;
+            refreshDashboard();
+        }
+
+        function resetFilters() {
+            activeDayFilter = 'Semua';
+            activePriorityFilter = 'Semua';
+            searchQuery = '';
+            document.getElementById('priorityFilter').value = 'Semua';
+            document.getElementById('searchInput').value = '';
+            
+            document.querySelectorAll('.day-filter-btn').forEach(b => {
+                if (b.getAttribute('data-day') === 'Semua') {
+                    b.className = 'day-filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 text-white transition whitespace-nowrap cursor-pointer';
+                } else {
+                    b.className = 'day-filter-btn px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition whitespace-nowrap cursor-pointer';
+                }
+            });
+            refreshDashboard();
+        }
+
+        function switchVisualTab(tab) {
+            currentVisualTab = tab;
+            const ganttPanel = document.getElementById('ganttPanel');
+            const chartsPanel = document.getElementById('chartsPanel');
+            const tabGanttBtn = document.getElementById('tabGanttBtn');
+            const tabChartsBtn = document.getElementById('tabChartsBtn');
+
+            if (tab === 'gantt') {
+                ganttPanel.classList.remove('hidden');
+                chartsPanel.classList.add('hidden');
+                tabGanttBtn.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-xs transition flex items-center gap-1.5 cursor-pointer';
+                tabChartsBtn.className = 'px-3.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition flex items-center gap-1.5 cursor-pointer';
+            } else {
+                ganttPanel.classList.add('hidden');
+                chartsPanel.classList.remove('hidden');
+                tabChartsBtn.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-xs transition flex items-center gap-1.5 cursor-pointer';
+                tabGanttBtn.className = 'px-3.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition flex items-center gap-1.5 cursor-pointer';
+                renderCharts();
+            }
+        }
+
+        // --- 10. MODAL TAMBAH / EDIT TUGAS ---
+        function openTaskModal(editId = null) {
+            const modal = document.getElementById('taskModal');
+            const form = document.getElementById('taskForm');
+            const title = document.getElementById('modalTitle');
+
+            form.reset();
+
+            if (editId) {
+                const task = tasks.find(t => t.id === editId);
+                if (!task) return;
+                title.textContent = 'Edit Tugas Terjadwal';
+                document.getElementById('taskId').value = task.id;
+                document.getElementById('taskName').value = task.name;
+                document.getElementById('taskDay').value = task.day;
+                document.getElementById('taskCategory').value = task.category;
+                document.getElementById('taskStart').value = task.start;
+                document.getElementById('taskEnd').value = task.end;
+                document.getElementById('taskPriority').value = task.priority;
+                document.getElementById('taskStatus').value = task.status;
+                document.getElementById('taskProgress').value = task.progress;
+                document.getElementById('modalProgressLabel').textContent = `${task.progress}%`;
+            } else {
+                title.textContent = 'Tambah Tugas Baru';
+                document.getElementById('taskId').value = '';
+                document.getElementById('modalProgressLabel').textContent = '0%';
+            }
+
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeTaskModal() {
+            const modal = document.getElementById('taskModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function syncProgressWithStatus() {
+            const status = document.getElementById('taskStatus').value;
+            const progInput = document.getElementById('taskProgress');
+            if (status === 'Selesai') progInput.value = 100;
+            else if (status === 'Belum Mulai') progInput.value = 0;
+            else if (status === 'Berjalan' && (progInput.value == 0 || progInput.value == 100)) progInput.value = 50;
+            document.getElementById('modalProgressLabel').textContent = `${progInput.value}%`;
+        }
+
+        function syncStatusWithProgress() {
+            const val = Number(document.getElementById('taskProgress').value);
+            const statusSelect = document.getElementById('taskStatus');
+            document.getElementById('modalProgressLabel').textContent = `${val}%`;
+            if (val === 100) statusSelect.value = 'Selesai';
+            else if (val === 0) statusSelect.value = 'Belum Mulai';
+            else statusSelect.value = 'Berjalan';
+        }
+
+        document.getElementById('taskForm').addEventListener('submit', (e) => {
+            e.preventDefault();
+
+            const idVal = document.getElementById('taskId').value;
+            const start = document.getElementById('taskStart').value;
+            const end = document.getElementById('taskEnd').value;
+
+            if (timeToDecimal(end) <= timeToDecimal(start)) {
+                showToast('Jam selesai harus lebih akhir daripada jam mulai!', 'error');
+                return;
+            }
+
+            const taskData = {
+                id: idVal ? Number(idVal) : Date.now(),
+                name: document.getElementById('taskName').value.trim(),
+                day: document.getElementById('taskDay').value,
+                category: document.getElementById('taskCategory').value.trim(),
+                start: start,
+                end: end,
+                priority: document.getElementById('taskPriority').value,
+                status: document.getElementById('taskStatus').value,
+                progress: Number(document.getElementById('taskProgress').value)
+            };
+
+            if (idVal) {
+                const index = tasks.findIndex(t => t.id === Number(idVal));
+                if (index !== -1) tasks[index] = taskData;
+                showToast('Perubahan tugas berhasil disimpan!');
+            } else {
+                tasks.push(taskData);
+                showToast('Tugas baru berhasil ditambahkan ke jadwal!');
+            }
+
+            saveTasks();
+            closeTaskModal();
+            refreshDashboard();
+        });
+
+        // --- 11. HAPUS, RESET & EXPORT CSV ---
+        let pendingConfirmAction = null;
+
+        function openConfirmModal(title, message, onConfirm) {
+            document.getElementById('confirmTitle').textContent = title;
+            document.getElementById('confirmMessage').textContent = message;
+            pendingConfirmAction = onConfirm;
+
+            const modal = document.getElementById('confirmModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeConfirmModal() {
+            const modal = document.getElementById('confirmModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            pendingConfirmAction = null;
+        }
+
+        document.getElementById('confirmCancelBtn').addEventListener('click', closeConfirmModal);
+        document.getElementById('confirmOkBtn').addEventListener('click', () => {
+            if (typeof pendingConfirmAction === 'function') pendingConfirmAction();
+            closeConfirmModal();
+        });
+
+        function confirmDeleteTask(id) {
+            const task = tasks.find(t => t.id === id);
+            if (!task) return;
+            openConfirmModal(
+                'Hapus Tugas?',
+                `Apakah Anda yakin ingin menghapus "${task.name}" dari jadwal hari ${task.day}?`,
+                () => {
+                    tasks = tasks.filter(t => t.id !== id);
+                    saveTasks();
+                    refreshDashboard();
+                    showToast('Tugas telah dihapus.');
+                }
+            );
+        }
+
+        function confirmResetData() {
+            openConfirmModal(
+                'Reset ke Data Contoh?',
+                'Seluruh perubahan yang Anda buat akan digantikan dengan template jadwal mingguan standar. Lanjutkan?',
+                () => {
+                    tasks = JSON.parse(JSON.stringify(DEFAULT_TASKS));
+                    saveTasks();
+                    resetFilters();
+                    showToast('Jadwal berhasil dikembalikan ke data contoh.');
+                }
+            );
+        }
+
+        function exportToCSV() {
+            const sorted = sortTasks(tasks);
+            const headers = ['Hari', 'Jam Mulai', 'Jam Selesai', 'Tugas / Aktivitas', 'Kategori', 'Skala Prioritas', 'Status', 'Progres (%)'];
+            const rows = sorted.map(t => [
+                t.day,
+                t.start,
+                t.end,
+                `"${t.name.replace(/"/g, '""')}"`,
+                `"${t.category.replace(/"/g, '""')}"`,
+                `"${t.priority}"`,
+                t.status,
+                t.progress
+            ]);
+
+            const csvContent = '\uFEFF' + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            
+            const link = document.createElement('a');
+            link.href = url;
+            link.setAttribute('download', `Weekly_Planner_${new Date().toISOString().slice(0,10)}.csv`);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+
+            showToast('File CSV berhasil diunduh!');
+        }
+
+        // --- 12. TOAST NOTIFICATION ---
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toastContainer');
+            const toast = document.createElement('div');
+            
+            const bgClass = type === 'error' ? 'bg-rose-600' : 'bg-slate-900';
+            toast.className = `${bgClass} text-white px-4 py-3 rounded-xl shadow-lg text-xs font-medium flex items-center gap-2.5 fade-in pointer-events-auto`;
+            toast.innerHTML = `
+                <span class="w-2 h-2 rounded-full ${type === 'error' ? 'bg-white' : 'bg-emerald-400'}"></span>
+                <span>${message}</span>
+            `;
+
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateY(6px)';
+                toast.style.transition = 'all 0.2s ease';
+                setTimeout(() => toast.remove(), 200);
+            }, 3000);
+        }
+
+        // --- 13. REFRESH KESELURUHAN DASHBOARD ---
+        function refreshDashboard() {
+            const filtered = getFilteredTasks();
+            updateKPIs();
+            renderGantt(filtered);
+            renderTable(filtered);
+            if (currentVisualTab === 'charts') {
+                renderCharts();
+            }
+        }
+
+        // Jalankan saat halaman siap
+        window.addEventListener('DOMContentLoaded', () => {
+            loadTasks();
+            lucide.createIcons();
+            refreshDashboard();
+        });
+    </script>
+</body>
+</html>
