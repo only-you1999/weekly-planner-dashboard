@@ -629,9 +629,17 @@
 
         function sortTasks(list) {
             return [...list].sort((a, b) => {
+                // 1. Pisahkan status "Selesai" ke paling bawah
+                const isDoneA = a.status === "Selesai" ? 1 : 0;
+                const isDoneB = b.status === "Selesai" ? 1 : 0;
+                if (isDoneA !== isDoneB) return isDoneA - isDoneB;
+
+                // 2. Jika statusnya sama, tetap urutkan berdasarkan hari (Senin - Minggu)
                 const da = DAY_ORDER[a.day] || 99;
                 const dbDay = DAY_ORDER[b.day] || 99;
                 if (da !== dbDay) return da - dbDay;
+
+                // 3. Jika harinya sama, urutkan berdasarkan jam mulai
                 return timeToDecimal(a.start) - timeToDecimal(b.start);
             });
         }
