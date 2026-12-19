@@ -111,6 +111,12 @@
 
             <form id="taskForm" class="mt-5 space-y-4">
                 <input type="hidden" id="taskId">
+                <div>
+                  <label class="block text-xs font-medium text-slate-600 mb-1">Deskripsi Tugas (opsional)</label>
+                  <textarea id="taskDescription" rows="2"
+                        placeholder="Contoh: Mengerjakan cleaning data PC 1291/1518 data"
+                        class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+                    </div>
                 
                 <div>
                     <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">Nama Tugas / Aktivitas *</label>
@@ -427,7 +433,9 @@
                     <thead>
                         <tr class="bg-slate-50/90 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                             <th class="py-3.5 px-4">Hari</th>
-                            <th class="py-3.5 px-4">Blok Waktu</th>
+                            <th class="...">WAKTU CREATE</th>
+                            <th class="...">WAKTU SELESAI</th>
+                            <th class="...">DURASI PENGERJAAN</th>
                             <th class="py-3.5 px-4 min-w-[240px]">Tugas & Kategori</th>
                             <th class="py-3.5 px-4">Skala Prioritas</th>
                             <th class="py-3.5 px-4">Status</th>
@@ -618,6 +626,31 @@
                     return { badgeBg: 'bg-slate-100 text-slate-700 border-slate-200', dot: 'bg-slate-400', barBg: 'bg-slate-500', barLight: 'bg-slate-200', label: 'Delegasi / Santai' };
             }
         }
+        // --- HELPER FORMAT TANGGAL, JAM & DURASI OTOMATIS ---
+        function formatDateTimeSplit(isoString) {
+  if (!isoString) return null;
+  const d = new Date(isoString);
+  if (isNaN(d)) return null;
+  const months = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+  const dateStr = `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}`;
+  const timeStr = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return { dateStr, timeStr };
+}
+
+function formatDurationText(startIso, endIso = null) {
+  if (!startIso) return "";
+  const start = new Date(startIso).getTime();
+  const end = endIso ? new Date(endIso).getTime() : Date.now();
+  const diffMs = Math.max(0, end - start);
+  const totalMinutes = Math.floor(diffMs / 60000);
+  const days = Math.floor(totalMinutes / 1440);
+  const hours = Math.floor((totalMinutes % 1440) / 60);
+  const mins = totalMinutes % 60;
+
+  if (days > 0) return `${days}h ${hours}j ${mins}m`;
+  if (hours > 0) return `${hours}j ${mins}m`;
+  return `${mins}m`;
+}
 
         function getStatusStyle(status) {
             switch (status) {
@@ -848,18 +881,44 @@
                 const statusStyle = getStatusStyle(task.status);
                 const prog = Number(task.progress || 0);
                 const isDone = task.status === 'Selesai' || prog === 100;
+                // --- LOGIKA WAKTU CREATE, SELESAI & DURASI ---
+    const created = formatDateTimeSplit(task.createdAt);
+    const completed = formatDateTimeSplit(task.completedAt);
 
+    const createCell = created
+        ? `<div class="font-semibold text-slate-800 text-xs">${created.dateStr}</div>
+           <div class="text-[11px] text-slate-400 font-mono">${created.timeStr}</div>`
+        : `<span class="text-slate-300 text-xs">—</span>`;
+
+    const completeCell = completed
+        ? `<div class="font-semibold text-slate-800 text-xs">${completed.dateStr}</div>
+           <div class="text-[11px] text-slate-400 font-mono">${completed.timeStr}</div>`
+        : `<span class="text-slate-300 text-xs">—</span>`;
+
+    let durationCell = '';
+    if (task.status === 'Berjalan') {
+        const startRef = task.startedAt || task.createdAt;
+        durationCell = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[11px] font-medium whitespace-nowrap">⏱ ${formatDurationText(startRef)}</span>`;
+    } else if (task.status === 'Selesai') {
+        const startRef = task.startedAt || task.createdAt;
+        durationCell = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-medium whitespace-nowrap">✓ ${formatDurationText(startRef, task.completedAt)}</span>`;
+    }
+
+    const descHtml = task.description
+        ? `<p class="text-xs text-slate-500 mt-0.5 leading-snug">${task.description}</p>`
+        : '';
                 const tr = document.createElement('tr');
                 tr.className = `hover:bg-slate-50/90 transition ${isDone ? 'bg-slate-50/40' : ''}`;
                 tr.innerHTML = `
                     <td class="py-3.5 px-4 whitespace-nowrap font-bold text-slate-800 text-xs">${task.day}</td>
-                    <td class="py-3.5 px-4 whitespace-nowrap">
-                        <span class="inline-flex items-center px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 font-mono text-xs">${task.start} – ${task.end}</span>
-                    </td>
-                    <td class="py-3.5 px-4">
-                        <p class="font-medium text-xs sm:text-sm leading-snug ${isDone ? 'line-through text-slate-400' : 'text-slate-900'}">${task.name}</p>
-                        <span class="inline-block mt-1 px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-semibold">${task.category}</span>
-                    </td>
+                   <td class="py-3.5 px-4 whitespace-nowrap">${createCell}</td>
+        <td class="py-3.5 px-4 whitespace-nowrap">${completeCell}</td>
+        <td class="py-3.5 px-4 whitespace-nowrap">${durationCell}</td>
+        <td class="py-3.5 px-4">
+            <p class="font-semibold text-sm leading-tight ${isDone ? 'line-through text-slate-400' : 'text-slate-900'}">${task.name}</p>
+            ${descHtml}
+            <span class="inline-block mt-1.5 px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-semibold">${task.category}</span>
+        </td>
                     <td class="py-3.5 px-4 whitespace-nowrap">
                         <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border ${pConfig.badgeBg}">
                             <span class="w-2 h-2 rounded-full ${pConfig.dot}"></span>${pConfig.label}
@@ -899,13 +958,25 @@
                     else if (newStatus === 'Belum Mulai') newProgress = 0;
                     else if (newStatus === 'Berjalan' && (prog === 0 || prog === 100)) newProgress = 50;
 
-                    try {
-                        await updateDoc(doc(db, 'planner_tasks', id), {
-                            status: newStatus,
-                            progress: newProgress,
-                            updatedAt: new Date().toISOString()
-                        });
-                        showToast(`Status diperbarui menjadi "${newStatus}"`);
+                  const nowIso = new Date().toISOString();
+        const updates = {
+            status: newStatus,
+            progress: newProgress,
+            updatedAt: nowIso
+        };
+
+        if (newStatus === 'Berjalan') {
+            if (!task.startedAt) updates.startedAt = nowIso;
+            updates.completedAt = null;
+        } else if (newStatus === 'Selesai') {
+            if (!task.startedAt) updates.startedAt = nowIso;
+            updates.completedAt = nowIso;
+        } else if (newStatus === 'Belum Mulai') {
+            updates.completedAt = null;
+        }
+
+        try {
+            await updateDoc(doc(db, 'planner_tasks', id), updates);
                     } catch (err) {
                         showToast('Gagal memperbarui status: ' + err.message, 'error');
                     }
@@ -1057,17 +1128,28 @@
                 return;
             }
 
-            const payload = {
-                name: document.getElementById('taskName').value.trim(),
-                day: document.getElementById('taskDay').value,
-                category: document.getElementById('taskCategory').value.trim(),
-                start,
-                end,
-                priority: document.getElementById('taskPriority').value,
-                status: document.getElementById('taskStatus').value,
-                progress: Number(document.getElementById('taskProgress').value),
-                updatedAt: new Date().toISOString()
-            };
+              const statusVal = document.getElementById('taskStatus').value;
+        const nowIso = new Date().toISOString();
+
+        const payload = {
+            name: document.getElementById('taskName').value.trim(),
+            description: document.getElementById('taskDescription').value.trim(),
+            day: document.getElementById('taskDay').value,
+            category: document.getElementById('taskCategory').value.trim(),
+            start,
+            end,
+            priority: document.getElementById('taskPriority').value,
+            status: statusVal,
+            progress: statusVal === 'Selesai' ? 100 : Number(document.getElementById('taskProgress').value),
+            updatedAt: nowIso
+        };
+
+        // Jika tugas BARU (idVal kosong), otomatis catat waktu buat
+        if (!idVal) {
+            payload.createdAt = nowIso;
+            payload.startedAt = statusVal === 'Berjalan' ? nowIso : null;
+            payload.completedAt = statusVal === 'Selesai' ? nowIso : null;
+        }
 
             const btn = document.getElementById('saveTaskBtn');
             btn.disabled = true;
